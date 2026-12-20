@@ -1,0 +1,28 @@
+﻿# Secrets and local environment files
+.env
+.env.*
+!.env.example
+
+# Local databases
+*.sqlite
+*.sqlite-*
+
+# Rust build output
+/target/
+
+# Python environments and generated files
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Local firmware and simulator artifacts
+ota_firmware/
+simulated_devices/
+simulated_ota_devices/
+*.bin
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+*.log

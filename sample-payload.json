@@ -1,0 +1,14 @@
+{
+  "device_id": "ESP32-01",
+  "timestamp": "2026-09-29T10:15:30+07:00",
+  "prediction": "Arabica Aceh Gayo",
+  "confidence": 0.934,
+  "sensors": {
+    "TGS2602": 1.284,
+    "TGS2611": 0.917,
+    "TGS2620": 1.433,
+    "MQ3": 0.726,
+    "MQ135": 1.065,
+    "CH6": 0.842
+  }
+}

@@ -706,6 +706,147 @@ pub(crate) async fn register_device(
     Ok(Json(json!({"ok":true,"device_id":device_id,"display_name":display_name})))
 }
 
+/// Machine-readable MQTT payload contract for device teams.
+pub(crate) async fn ingest_schema() -> Json<Value> {
+    let common = json!({
+        "type": "object",
+        "required": [
+            "schema_version", "device_id", "msg_id", "ts", "ts_sync",
+            "uptime_ms", "fw_version", "mode", "synthetic"
+        ],
+        "properties": {
+            "schema_version": {"const": SCHEMA_VERSION},
+            "device_id": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-z0-9_-]+$"},
+            "msg_id": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9_:./-]+$"},
+            "ts": {"type": "string", "format": "date-time", "description": "Wajib berupa timestamp RFC3339, termasuk saat ts_sync=false; null tidak diterima."},
+            "ts_sync": {"type": "boolean"},
+            "uptime_ms": {"type": "integer", "minimum": 0},
+            "fw_version": {"type": "string", "minLength": 1, "maxLength": 64},
+            "mode": {"enum": ["live", "replay"]},
+            "synthetic": {"type": "boolean"}
+        }
+    });
+    let combine = |specific: Value| json!({"allOf": [common.clone(), specific]});
+
+    let inference_classification = combine(json!({
+        "type": "object",
+        "required": ["model_id", "model_sha256", "tugas", "label", "label_idx", "skor", "nilai", "nilai_satuan", "latensi_inferensi_us", "sumber_cuplikan"],
+        "properties": {
+            "model_id": {"type": "string", "minLength": 1, "maxLength": 128},
+            "model_sha256": {"type": "string", "pattern": "^[A-Fa-f0-9]{64}$"},
+            "tugas": {"const": "klasifikasi"},
+            "label": {"type": "string", "minLength": 1},
+            "label_idx": {"type": "integer", "minimum": 0},
+            "skor": {"oneOf": [{"type": "array", "items": {"type": "number"}}, {"type": "null"}]},
+            "nilai": {"type": "null"},
+            "nilai_satuan": {"type": "null"},
+            "latensi_inferensi_us": {"type": "integer", "minimum": 0},
+            "sumber_cuplikan": {"type": "string"}
+        }
+    }));
+    let inference_regression = combine(json!({
+        "type": "object",
+        "required": ["model_id", "model_sha256", "tugas", "label", "label_idx", "skor", "nilai", "nilai_satuan", "latensi_inferensi_us", "sumber_cuplikan"],
+        "properties": {
+            "model_id": {"type": "string", "minLength": 1, "maxLength": 128},
+            "model_sha256": {"type": "string", "pattern": "^[A-Fa-f0-9]{64}$"},
+            "tugas": {"const": "regresi"},
+            "label": {"type": "null"},
+            "label_idx": {"type": "null"},
+            "skor": {"type": "null"},
+            "nilai": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "number"}},
+            "nilai_satuan": {"type": "string", "minLength": 1},
+            "latensi_inferensi_us": {"type": "integer", "minimum": 0},
+            "sumber_cuplikan": {"type": "string"}
+        }
+    }));
+
+    let topics = json!({
+        "telemetry/inference": {
+            "topic": "iot5/{tenant}/{device_id}/telemetry/inference",
+            "payload": {"oneOf": [inference_classification, inference_regression]}
+        },
+        "telemetry/raw": {
+            "topic": "iot5/{tenant}/{device_id}/telemetry/raw",
+            "payload": combine(json!({
+                "type": "object",
+                "required": ["kanal", "nilai_adc", "resistansi_kohm", "nilai_satuan", "suhu_c", "kelembapan_rh"],
+                "properties": {
+                    "kanal": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+                    "nilai_adc": {"type": "array", "minItems": 1, "items": {"type": "integer"}},
+                    "resistansi_kohm": {"type": "array", "minItems": 1, "items": {"type": "number"}},
+                    "nilai_satuan": {"type": "string"},
+                    "suhu_c": {"type": ["number", "null"]},
+                    "kelembapan_rh": {"type": ["number", "null"]}
+                },
+                "description": "Panjang kanal, nilai_adc, dan resistansi_kohm harus sama."
+            }))
+        },
+        "telemetry/health": {
+            "topic": "iot5/{tenant}/{device_id}/telemetry/health",
+            "payload": combine(json!({
+                "type": "object",
+                "required": ["heap_bebas_byte", "rssi_dbm", "reconnect_count", "publish_gagal_count", "reset_reason", "slot_aktif"],
+                "properties": {
+                    "heap_bebas_byte": {"type": "integer"},
+                    "rssi_dbm": {"type": "integer"},
+                    "reconnect_count": {"type": "integer"},
+                    "publish_gagal_count": {"type": "integer"},
+                    "reset_reason": {"type": "string"},
+                    "slot_aktif": {"type": "string"}
+                }
+            }))
+        },
+        "event/alarm": {
+            "topic": "iot5/{tenant}/{device_id}/event/alarm",
+            "payload": combine(json!({
+                "type": "object",
+                "required": ["jenis", "tingkat", "pesan", "nilai_pemicu", "ambang"],
+                "properties": {
+                    "jenis": {"type": "string", "minLength": 1, "maxLength": 64},
+                    "tingkat": {"enum": ["info", "peringatan", "kritis"]},
+                    "pesan": {"type": "string", "maxLength": 256},
+                    "nilai_pemicu": {"type": ["number", "null"]},
+                    "ambang": {"type": ["number", "null"]},
+                    "aktif": {"type": ["boolean", "null"]}
+                }
+            }))
+        },
+        "state/online": {
+            "topic": "iot5/{tenant}/{device_id}/state/online",
+            "payload": combine(json!({
+                "type": "object",
+                "required": ["status", "alasan", "slot_aktif"],
+                "properties": {
+                    "status": {"enum": ["online", "offline"]},
+                    "alasan": {"type": "string"},
+                    "slot_aktif": {"enum": ["A", "B", null]}
+                }
+            }))
+        }
+    });
+
+    Json(json!({
+        "schema_format": "JSON Schema Draft 2020-12 fragments keyed by MQTT topic suffix",
+        "title": "FlowLab MQTT Ingestion Contract",
+        "schema_version": SCHEMA_VERSION,
+        "max_payload_bytes": MAX_MQTT_PAYLOAD_BYTES,
+        "tenant": {
+            "source": "MQTT_TENANT_ID",
+            "configured_example": env::var("MQTT_TENANT_ID").unwrap_or_default(),
+            "topic_rule": "tenant pada topic harus sama dengan tenant backend"
+        },
+        "device_id_rule": "device_id pada payload harus sama persis dengan device_id pada topic; hanya huruf kecil, angka, '-' dan '_' (maksimum 64 karakter).",
+        "timestamp_rule": {
+            "ts": "Wajib string RFC3339; null ditolak.",
+            "ts_sync_true": "event_time diambil dari ts.",
+            "ts_sync_false": "ts tetap wajib valid, tetapi event_time menggunakan waktu penerimaan backend."
+        },
+        "common_payload_schema": common,
+        "topics": topics
+    }))
+}
+
 pub(crate) async fn dashboard(
     State(state): State<AppState>,
 ) -> Result<Json<Value>, (StatusCode, String)> {

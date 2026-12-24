@@ -66,7 +66,43 @@ pub(crate) async fn deploy_chunked(
     }
     if !valid_id(device_id) {
         return Err(ApiError::bad_request(
-            "device_id harus huruf kecil, angka, underscore, atau hyphen; contoh: g03-sim01",
+            "device_id harus huruf kecil, angka, underscore, atau hyphen; contoh: kel16_ac",
+        ));
+    }
+    let synthetic_mode = env::var("OTA_SYNTHETIC")
+        .map(|x| x.trim().eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    let live_mode = env::var("OTA_LIVE_ENABLED")
+        .map(|x| x.trim().eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    if synthetic_mode && live_mode {
+        return Err(ApiError::conflict(
+            "konfigurasi OTA ambigu: aktifkan hanya salah satu dari OTA_SYNTHETIC atau OTA_LIVE_ENABLED",
+        ));
+    }
+    if synthetic_mode {
+        let simulator_id = env::var("OTA_SIMULATOR_DEVICE_ID")
+            .unwrap_or_else(|_| "kel16_ac".to_string());
+        if device_id != simulator_id {
+            return Err(ApiError::conflict(format!(
+                "target ditolak: mode simulator hanya mengizinkan OTA_SIMULATOR_DEVICE_ID={simulator_id}"
+            )));
+        }
+    } else if live_mode {
+        let live_device_id = env::var("OTA_LIVE_DEVICE_ID").unwrap_or_default().trim().to_string();
+        if !valid_id(&live_device_id) {
+            return Err(ApiError::conflict(
+                "OTA live diaktifkan tetapi OTA_LIVE_DEVICE_ID tidak valid/terisi; deploy ditolak",
+            ));
+        }
+        if device_id != live_device_id {
+            return Err(ApiError::conflict(format!(
+                "target ditolak: OTA live hanya mengizinkan perangkat yang dikunci di konfigurasi"
+            )));
+        }
+    } else {
+        return Err(ApiError::conflict(
+            "deploy chunked dinonaktifkan: aktifkan OTA_SYNTHETIC untuk simulator atau OTA_LIVE_ENABLED dengan OTA_LIVE_DEVICE_ID eksplisit",
         ));
     }
 
@@ -378,7 +414,7 @@ pub(crate) async fn observe_ota_message(
     Ok(())
 }
 
-fn valid_id(value: &str) -> bool {
+pub(super) fn valid_id(value: &str) -> bool {
     !value.is_empty() && value.len() <= 64 && value == value.to_ascii_lowercase()
         && value.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
 }

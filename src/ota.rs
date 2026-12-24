@@ -834,6 +834,10 @@ pub(crate) async fn list_ota(State(state): State<AppState>) -> Result<Json<Value
     }
 
     let mqtt_client_ready = state.mqtt_client.read().await.is_some();
+    let ota_synthetic = env::var("OTA_SYNTHETIC").map(|x| x.trim().eq_ignore_ascii_case("true")).unwrap_or(false);
+    let ota_live_requested = env::var("OTA_LIVE_ENABLED").map(|x| x.trim().eq_ignore_ascii_case("true")).unwrap_or(false);
+    let ota_live_device_id = env::var("OTA_LIVE_DEVICE_ID").ok().map(|x| x.trim().to_string()).filter(|x| chunked::valid_id(x));
+    let ota_config_conflict = ota_synthetic && ota_live_requested;
 
     Ok(Json(json!({
         "storage": state.ota.storage_label(),
@@ -846,7 +850,10 @@ pub(crate) async fn list_ota(State(state): State<AppState>) -> Result<Json<Value
         "mqtt_client_ready": mqtt_client_ready,
         "mqtt_connected": state.mqtt_connected.load(Ordering::Relaxed),
         "mqtt_tenant_id": env::var("MQTT_TENANT_ID").unwrap_or_default().trim().to_ascii_lowercase(),
-        "ota_synthetic": env::var("OTA_SYNTHETIC").map(|x| x.trim().eq_ignore_ascii_case("true")).unwrap_or(false),
+        "ota_synthetic": ota_synthetic && !ota_live_requested,
+        "ota_live_enabled": ota_live_requested && !ota_synthetic && ota_live_device_id.is_some(),
+        "ota_live_device_id": ota_live_device_id,
+        "ota_config_conflict": ota_config_conflict,
         "firmwares": firmwares,
         "deployments": deployments
     })))

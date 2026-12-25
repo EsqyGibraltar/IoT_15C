@@ -13,7 +13,7 @@
 use crate::AppState;
 use axum::{
     extract::{Request, State},
-    http::{header, HeaderValue, StatusCode},
+    http::{header, HeaderValue, Method, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
 };
@@ -106,6 +106,18 @@ fn is_public_path(path: &str) -> bool {
     path.starts_with("/api/ota/firmware/") && path.contains("/download")
 }
 
+/// Hanya halaman dan endpoint baca yang disepakati boleh diakses tanpa Basic Auth.
+/// Seluruh POST/PUT/PATCH/DELETE tetap memerlukan autentikasi.
+fn is_public_request(method: &Method, path: &str) -> bool {
+    if method != &Method::GET {
+        return false;
+    }
+    if matches!(path, "/public" | "/api/dashboard" | "/api/ota") {
+        return true;
+    }
+    is_public_path(path)
+}
+
 /// Middleware: tolak request tanpa kredensial yang benar.
 pub(crate) async fn require_auth(
     State(state): State<AppState>,
@@ -116,7 +128,7 @@ pub(crate) async fn require_auth(
         return next.run(request).await;
     };
 
-    if is_public_path(request.uri().path()) {
+    if is_public_request(request.method(), request.uri().path()) {
         return next.run(request).await;
     }
 
@@ -180,6 +192,19 @@ mod tests {
 
         assert!(!auth.accepts("bukan-base64!!"));
         assert!(!auth.accepts(&STANDARD.encode("tanpa-titik-dua")));
+    }
+
+    #[test]
+    fn public_dashboard_is_read_only() {
+        assert!(is_public_request(&Method::GET, "/public"));
+        assert!(is_public_request(&Method::GET, "/api/dashboard"));
+        assert!(is_public_request(&Method::GET, "/api/ota"));
+        assert!(!is_public_request(&Method::GET, "/"));
+        assert!(!is_public_request(&Method::GET, "/api/ota/storage-check"));
+        assert!(!is_public_request(&Method::POST, "/api/dashboard"));
+        assert!(!is_public_request(&Method::POST, "/api/ota"));
+        assert!(!is_public_request(&Method::POST, "/api/ota/deploy-chunked"));
+        assert!(!is_public_request(&Method::POST, "/api/devices/register"));
     }
 
     #[test]

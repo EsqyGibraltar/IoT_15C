@@ -210,6 +210,7 @@ async fn main() -> anyhow::Result<()> {
 
     let app = Router::new()
         .route("/", get(index))
+        .route("/public", get(index))
         .route("/api/dashboard", get(platform::dashboard))
         .route("/ingest/skema", get(platform::ingest_schema))
         .route("/api/devices/register", post(platform::register_device))

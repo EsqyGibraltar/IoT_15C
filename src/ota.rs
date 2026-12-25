@@ -1715,7 +1715,7 @@ mod tests {
         // Versi lain tidak boleh mengonfirmasi deployment.
         observe_telemetry(
             &state,
-            &json!({"device_id": "ESP32-01", "firmware_version": "1.0.2"}),
+            &json!({"device_id": "kel16_ac", "firmware_version": "1.0.2"}),
         )
         .await
         .expect("telemetri versi lain");
@@ -1729,7 +1729,7 @@ mod tests {
         // Prefix "v" dinormalisasi; versi yang cocok menandai confirmed.
         observe_telemetry(
             &state,
-            &json!({"device_id": "ESP32-01", "firmware_version": "v1.0.3"}),
+            &json!({"device_id": "kel16_ac", "firmware_version": "v1.0.3"}),
         )
         .await
         .expect("telemetri versi cocok");
